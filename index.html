@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eniair WebUEFI</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #000;
+    color: #c8c8c8;
+    font-family: "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
+    font-size: 15px;
+    line-height: 1.5;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    border-bottom: 1px solid #333;
+    padding: 18px 24px 14px;
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .wordmark {
+    color: #e8e8e8;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: 2px;
+  }
+  .wordmark span { color: #8a9ba8; font-weight: 400; }
+  .version { color: #777; font-size: 13px; }
+  main { flex: 1; padding: 20px 24px; max-width: 1020px; width: 100%; margin: 0 auto; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #333; margin-bottom: 18px; }
+  .tabs div {
+    padding: 6px 18px;
+    color: #999;
+    border: 1px solid #333;
+    border-bottom: none;
+    background: #111;
+  }
+  .tabs div.active { color: #000; background: #b8b8b8; }
+  .panel { border: 1px solid #333; background: #0a0a0a; padding: 18px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .label { color: #999; width: 150px; flex: none; }
+  #dropzone {
+    border: 1px dashed #555;
+    padding: 34px 18px;
+    text-align: center;
+    color: #aaa;
+    cursor: pointer;
+    margin-bottom: 14px;
+    background: #050505;
+  }
+  #dropzone.over { border-color: #b8b8b8; color: #e8e8e8; background: #141414; }
+  #dropzone .big { font-size: 17px; color: #ddd; margin-bottom: 6px; }
+  button, select {
+    background: #1c1c1c;
+    color: #ddd;
+    border: 1px solid #555;
+    font: inherit;
+    padding: 6px 16px;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled), select:hover { background: #2a2a2a; }
+  button:disabled { color: #555; border-color: #333; cursor: default; }
+  button.primary { background: #b8b8b8; color: #000; border-color: #b8b8b8; }
+  button.primary:hover:not(:disabled) { background: #d0d0d0; }
+  .note { color: #888; font-size: 13px; }
+  .warn {
+    border: 1px solid #6b5a2a;
+    background: #171204;
+    color: #d8c690;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    font-size: 14px;
+  }
+  #status { color: #9db38a; min-height: 1.5em; }
+  #screen-wrap { display: none; }
+  #screen-container {
+    background: #000;
+    border: 1px solid #333;
+    display: flex;
+    justify-content: center;
+    padding: 8px;
+    overflow: auto;
+  }
+  #screen-container canvas { image-rendering: pixelated; max-width: 100%; }
+  #screen-container > div { white-space: pre; font: 14px "Consolas", monospace; line-height: 14px; color: #ccc; }
+  footer {
+    border-top: 1px solid #333;
+    padding: 10px 24px;
+    color: #777;
+    font-size: 13px;
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+  footer b { color: #aaa; font-weight: 400; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wordmark">Eniair <span>WebUEFI</span></div>
+  <div class="version">Setup Utility v0.1 &mdash; browser firmware</div>
+</header>
+
+<main>
+  <div class="tabs">
+    <div class="active">Boot</div>
+    <div>Main</div>
+    <div>Exit</div>
+  </div>
+
+  <div class="panel" id="boot-panel">
+    <div class="warn">
+      注意: このファームウェアは32ビット（i686）専用です。amd64 / x86_64 イメージ（EniairOS amd64 ISO を含む）は起動しません。
+      32ビットの ISO / ディスクイメージを用意してください。
+    </div>
+
+    <div id="dropzone">
+      <div class="big">ISO / IMG イメージをここにドロップ</div>
+      <div>またはクリックしてファイルを選択（.iso / .img / .ima / .vfd）</div>
+      <input type="file" id="file-input" accept=".iso,.img,.ima,.vfd,.bin" hidden>
+    </div>
+
+    <div class="row">
+      <div class="label">Boot Device</div>
+      <div id="device-info">未選択</div>
+    </div>
+    <div class="row">
+      <div class="label">Memory Size</div>
+      <select id="memory">
+        <option value="134217728">128 MB</option>
+        <option value="268435456" selected>256 MB</option>
+        <option value="536870912">512 MB</option>
+      </select>
+    </div>
+    <div class="row">
+      <button class="primary" id="boot-btn" disabled>Boot</button>
+      <button id="sample-btn">サンプル起動（同梱ブートイメージ）</button>
+      <button id="bios-btn">BIOS のみ起動</button>
+    </div>
+    <div class="row">
+      <div id="status"></div>
+    </div>
+    <p class="note">
+      拡張子で自動判定します: .iso は CD-ROM、.ima / .vfd と 1.44MB 以下の .img はフロッピー、それ以外はハードディスクとして接続します。
+      イメージはブラウザ内でのみ処理され、どこにも送信されません。
+    </p>
+  </div>
+
+  <div id="screen-wrap">
+    <div class="row" style="margin-top:18px">
+      <button id="reset-btn">Reset</button>
+      <button id="power-btn">Power Off</button>
+      <span class="note">画面をクリックするとキーボード・マウス入力を受け付けます。</span>
+    </div>
+    <div id="screen-container"></div>
+  </div>
+</main>
+
+<footer>
+  <span><b>F2</b> Setup</span>
+  <span><b>F12</b> Boot Menu</span>
+  <span><b>Esc</b> Exit</span>
+  <span>Eniair WebUEFI v0.1 &mdash; powered by v86 (32-bit x86 emulator)</span>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/libv86.js"></script>
+<script>
+"use strict";
+
+var V86_WASM = "https://cdn.jsdelivr.net/npm/v86@0.5.494/build/v86.wasm";
+var emulator = null;
+var selected = null; // { name, buffer, kind }
+
+var dropzone = document.getElementById("dropzone");
+var fileInput = document.getElementById("file-input");
+var bootBtn = document.getElementById("boot-btn");
+var deviceInfo = document.getElementById("device-info");
+var statusEl = document.getElementById("status");
+
+function setStatus(text) { statusEl.textContent = text; }
+
+function detectKind(name, size) {
+  var lower = name.toLowerCase();
+  if (lower.endsWith(".iso")) return "cdrom";
+  if (lower.endsWith(".ima") || lower.endsWith(".vfd")) return "fda";
+  if (lower.endsWith(".img") && size <= 1474560) return "fda";
+  return "hda";
+}
+
+function kindLabel(kind) {
+  return { cdrom: "CD-ROM", hda: "Hard Disk", fda: "Floppy" }[kind];
+}
+
+function selectImage(name, buffer) {
+  var kind = detectKind(name, buffer.byteLength);
+  selected = { name: name, buffer: buffer, kind: kind };
+  deviceInfo.textContent = name + " (" + (buffer.byteLength / 1048576).toFixed(1) + " MB) -> " + kindLabel(kind);
+  bootBtn.disabled = false;
+  setStatus("イメージを読み込みました。Boot を押してください。");
+}
+
+function handleFile(file) {
+  if (!file) return;
+  setStatus("読み込み中: " + file.name);
+  file.arrayBuffer().then(function (buffer) {
+    selectImage(file.name, buffer);
+  }).catch(function (err) {
+    setStatus("読み込みに失敗しました: " + err.message);
+  });
+}
+
+dropzone.addEventListener("click", function () { fileInput.click(); });
+fileInput.addEventListener("change", function () { handleFile(fileInput.files[0]); });
+["dragenter", "dragover"].forEach(function (ev) {
+  dropzone.addEventListener(ev, function (e) { e.preventDefault(); dropzone.classList.add("over"); });
+});
+["dragleave", "drop"].forEach(function (ev) {
+  dropzone.addEventListener(ev, function (e) { e.preventDefault(); dropzone.classList.remove("over"); });
+});
+dropzone.addEventListener("drop", function (e) {
+  handleFile(e.dataTransfer.files[0]);
+});
+
+function startEmulator(image) {
+  if (emulator) {
+    emulator.stop();
+    emulator = null;
+  }
+  var container = document.getElementById("screen-container");
+  container.innerHTML = "";
+  document.getElementById("screen-wrap").style.display = "block";
+
+  var options = {
+    wasm_path: V86_WASM,
+    memory_size: parseInt(document.getElementById("memory").value, 10),
+    vga_memory_size: 8 * 1024 * 1024,
+    screen_container: container,
+    bios: { url: "bios/seabios.bin" },
+    vga_bios: { url: "bios/vgabios.bin" },
+    autostart: true
+  };
+  if (image) {
+    options[image.kind] = { buffer: image.buffer };
+    options.boot_order = image.kind === "cdrom" ? 0x123 : (image.kind === "fda" ? 0x231 : 0x132);
+  }
+
+  setStatus("起動中...");
+  emulator = new V86(options);
+  emulator.add_listener("emulator-ready", function () {
+    setStatus("起動しました。");
+  });
+  container.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+bootBtn.addEventListener("click", function () {
+  if (selected) startEmulator(selected);
+});
+
+document.getElementById("bios-btn").addEventListener("click", function () {
+  startEmulator(null);
+});
+
+document.getElementById("sample-btn").addEventListener("click", function () {
+  setStatus("サンプルイメージを取得中...");
+  fetch("sample/boot.img")
+    .then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.arrayBuffer();
+    })
+    .then(function (buffer) {
+      selectImage("boot.img", buffer);
+      startEmulator(selected);
+    })
+    .catch(function (err) {
+      setStatus("サンプルの取得に失敗しました: " + err.message);
+    });
+});
+
+document.getElementById("reset-btn").addEventListener("click", function () {
+  if (emulator) emulator.restart();
+});
+
+document.getElementById("power-btn").addEventListener("click", function () {
+  if (emulator) {
+    emulator.stop();
+    emulator = null;
+    document.getElementById("screen-container").innerHTML = "";
+    document.getElementById("screen-wrap").style.display = "none";
+    setStatus("電源を切りました。");
+  }
+});
+</script>
+</body>
+</html>
