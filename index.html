@@ -140,6 +140,7 @@
     </div>
     <div class="row">
       <button class="primary" id="boot-btn" disabled>Boot</button>
+      <button class="primary" id="eniair-btn">EniairOS 32bit版を起動</button>
       <button id="sample-btn">サンプル起動（同梱ブートイメージ）</button>
       <button id="bios-btn">BIOS のみ起動</button>
     </div>
@@ -239,7 +240,7 @@ function startEmulator(image) {
   var options = {
     wasm_path: V86_WASM,
     memory_size: parseInt(document.getElementById("memory").value, 10),
-    vga_memory_size: 8 * 1024 * 1024,
+    vga_memory_size: 16 * 1024 * 1024,
     screen_container: container,
     bios: { url: "bios/seabios.bin" },
     vga_bios: { url: "bios/vgabios.bin" },
@@ -260,6 +261,39 @@ function startEmulator(image) {
 
 bootBtn.addEventListener("click", function () {
   if (selected) startEmulator(selected);
+});
+
+document.getElementById("eniair-btn").addEventListener("click", function () {
+  // EniairOS 0.4 i386 Web版 ISO（分割配布を結合して起動）
+  var parts = [];
+  for (var i = 1; i <= 8; i++) {
+    parts.push("eniairos/eniairos-0.4-i386-web.iso.part" + i);
+  }
+  document.getElementById("memory").value = "536870912";
+  setStatus("EniairOS 32bit版を取得中... (0/" + parts.length + ")");
+  var buffers = [];
+  var chain = Promise.resolve();
+  parts.forEach(function (url, i) {
+    chain = chain.then(function () {
+      return fetch(url).then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status + " " + url);
+        return res.arrayBuffer();
+      }).then(function (buf) {
+        buffers.push(new Uint8Array(buf));
+        setStatus("EniairOS 32bit版を取得中... (" + (i + 1) + "/" + parts.length + ")");
+      });
+    });
+  });
+  chain.then(function () {
+    var total = buffers.reduce(function (a, b) { return a + b.length; }, 0);
+    var joined = new Uint8Array(total);
+    var off = 0;
+    buffers.forEach(function (b) { joined.set(b, off); off += b.length; });
+    selectImage("eniairos-0.4-i386-web.iso", joined.buffer);
+    startEmulator(selected);
+  }).catch(function (err) {
+    setStatus("EniairOSの取得に失敗しました: " + err.message);
+  });
 });
 
 document.getElementById("bios-btn").addEventListener("click", function () {
